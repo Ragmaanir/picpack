@@ -6,7 +6,11 @@ authors:
 
 targets:
   picpack:
-    main: src/picpack.cr
+    main: src/main.cr
+
+dependencies:
+  webview:
+    github: naqvis/webview
 
 development_dependencies:
   microtest:

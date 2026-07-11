@@ -9,8 +9,12 @@
     "test": "tsc --noEmit && microtest test"
   },
   "devDependencies": {
+    "@types/mithril": "2.2.8",
     "esbuild": "^0.27.1",
     "microtest.ts": "github:Ragmaanir/microtest.ts#main",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "mithril": "2.3.8"
   }
 }

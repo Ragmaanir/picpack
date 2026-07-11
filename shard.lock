@@ -1,0 +1,10 @@
+version: 2.0
+shards:
+  microtest:
+    git: https://github.com/ragmaanir/microtest.git
+    version: 1.2.9+git.commit.7696916c3e6ea176be1a97b7fd0cfeb1e0a88a14
+
+  webview:
+    git: https://github.com/naqvis/webview.git
+    version: 0.2.6
+
