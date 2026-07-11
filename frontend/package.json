@@ -1,0 +1,16 @@
+{
+  "name": "picpack-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "test": "tsc --noEmit && microtest test"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.1",
+    "microtest.ts": "github:Ragmaanir/microtest.ts#main",
+    "typescript": "^5.9.3"
+  }
+}

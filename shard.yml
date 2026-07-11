@@ -1,0 +1,18 @@
+name: picpack
+version: 0.1.0
+
+authors:
+  - Lasse Fabisch
+
+targets:
+  picpack:
+    main: src/picpack.cr
+
+development_dependencies:
+  microtest:
+    github: Ragmaanir/microtest
+    branch: master
+
+crystal: ">= 1.10.0"
+
+license: MIT
