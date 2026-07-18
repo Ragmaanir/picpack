@@ -2,7 +2,7 @@ name: picpack
 version: 0.1.0
 
 authors:
-  - Lasse Fabisch
+  - Ragmaanir
 
 targets:
   picpack:
@@ -11,6 +11,8 @@ targets:
 dependencies:
   webview:
     github: naqvis/webview
+  vips:
+    github: naqvis/crystal-vips
 
 development_dependencies:
   microtest:
