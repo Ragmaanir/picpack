@@ -11,22 +11,38 @@ import {
 
 export const appName = "PicPack"
 
+type ImageItem = {
+  compressionJob: number
+  compressing: boolean
+  error: string | null
+  file: File
+  id: number
+  previewBytes: number | null
+  previewQuality: number | null
+  previewUrl: string | null
+  quality: number
+  sourceUrl: string
+}
+
+type CompressionTimer = {
+  handle: number
+  imageId: number
+}
+
 export class App implements m.ClassComponent {
   private dragActive = false
-  private sourceFile: File | null = null
-  private sourceUrl: string | null = null
-  private previewUrl: string | null = null
-  private previewBytes: number | null = null
-  private quality = defaultQuality
-  private compressionJob = 0
-  private compressionTimer: number | null = null
-  private compressing = false
-  private error: string | null = null
+  private dropError: string | null = null
+  private images: ImageItem[] = []
+  private nextImageId = 1
+  private selectedImageId: number | null = null
+  private compressionTimer: CompressionTimer | null = null
 
   onremove(): void {
     this.clearCompressionTimer()
-    this.revokeSourceUrl()
-    this.clearPreviewUrl()
+
+    for (const image of this.images) {
+      URL.revokeObjectURL(image.sourceUrl)
+    }
   }
 
   view(): m.Children {
@@ -39,55 +55,100 @@ export class App implements m.ClassComponent {
     }, [
       this.viewToolbar(),
       m("section", { class: "workspace" }, [
-        this.viewSourcePane(),
-        this.viewPreviewPane(),
+        this.viewImageList(),
+        this.viewDetails(),
       ]),
     ])
   }
 
   private viewToolbar(): m.Children {
+    const selected = this.selectedImage()
+    const quality = selected?.quality ?? defaultQuality
+
     return m("header", { class: "toolbar" }, [
       m("div", { class: "brand" }, [
         m("strong", appName),
-        this.sourceFile === null ? null : m("span", { class: "file-name" }, this.sourceFile.name),
+        selected === null ? null : m("span", { class: "file-name" }, selected.file.name),
       ]),
       m("label", { class: "quality-control" }, [
         m("span", "Quality"),
         m("input", {
+          disabled: selected === null,
           type: "range",
           min: "1",
           max: "100",
-          value: String(this.quality),
+          value: String(quality),
           oninput: (event: Event) => this.handleQualityInput(event),
         }),
-        m("output", qualityLabel(this.quality)),
+        m("output", qualityLabel(quality)),
       ]),
     ])
   }
 
-  private viewSourcePane(): m.Children {
-    return m("article", { class: this.sourceUrl === null ? "pane source" : "pane source has-image" }, [
+  private viewImageList(): m.Children {
+    return m("aside", { class: "image-list" }, [
+      m("header", { class: "image-list-header" }, [
+        m("h2", "Images"),
+        m("span", this.images.length === 0 ? "" : String(this.images.length)),
+      ]),
+      this.images.length === 0
+        ? m("div", { class: "list-empty-state" }, this.dropError ?? "Drop images")
+        : m("div", { class: "image-list-items" }, this.images.map((image) => this.viewImageListItem(image))),
+    ])
+  }
+
+  private viewImageListItem(image: ImageItem): m.Children {
+    const selected = image.id === this.selectedImageId
+
+    return m("button", {
+      class: selected ? "image-list-item is-selected" : "image-list-item",
+      type: "button",
+      onclick: () => this.selectImage(image.id),
+    }, [
+      m("img", { src: image.sourceUrl, alt: "" }),
+      m("span", { class: "image-list-item-text" }, [
+        m("span", { class: "image-list-item-name" }, image.file.name),
+        m("span", { class: "image-list-item-meta" }, [
+          formatFileSize(image.file.size),
+          " | ",
+          qualityLabel(image.quality),
+        ]),
+      ]),
+    ])
+  }
+
+  private viewDetails(): m.Children {
+    const selected = this.selectedImage()
+
+    return m("section", { class: "detail" }, [
+      this.viewSourcePane(selected),
+      this.viewPreviewPane(selected),
+    ])
+  }
+
+  private viewSourcePane(image: ImageItem | null): m.Children {
+    return m("article", { class: image === null ? "pane source" : "pane source has-image" }, [
       m("h2", "Original"),
       m("div", { class: "image-frame" }, [
-        this.sourceUrl === null
-          ? m("div", { class: "empty-state" }, "Drop an image")
-          : m("img", { src: this.sourceUrl, alt: "Original image preview" }),
+        image === null
+          ? m("div", { class: "empty-state" }, "Select an image")
+          : m("img", { src: image.sourceUrl, alt: "Original image preview" }),
       ]),
-      m("footer", { class: "meta" }, this.sourceFile === null ? "" : formatFileSize(this.sourceFile.size)),
+      m("footer", { class: "meta" }, image === null ? "" : formatFileSize(image.file.size)),
     ])
   }
 
-  private viewPreviewPane(): m.Children {
-    return m("article", { class: this.previewUrl === null ? "pane preview" : "pane preview has-image" }, [
+  private viewPreviewPane(image: ImageItem | null): m.Children {
+    return m("article", { class: image === null || image.previewUrl === null ? "pane preview" : "pane preview has-image" }, [
       m("h2", "Compressed"),
       m("div", { class: "image-frame" }, [
-        this.previewUrl === null
-          ? m("div", { class: "empty-state" }, this.sourceFile === null ? "Preview" : "Preparing preview")
-          : m("img", { src: this.previewUrl, alt: "Compressed image preview" }),
-        this.compressing ? this.viewLoadingDots() : null,
-        this.error === null ? null : m("div", { class: "error" }, this.error),
+        image?.previewUrl === null || image === null
+          ? m("div", { class: "empty-state" }, image === null ? "Preview" : "Preparing preview")
+          : m("img", { src: image.previewUrl, alt: "Compressed image preview" }),
+        image?.compressing === true ? this.viewLoadingDots() : null,
+        image?.error === null || image === null ? null : m("div", { class: "error" }, image.error),
       ]),
-      m("footer", { class: "meta" }, this.previewMeta()),
+      m("footer", { class: "meta" }, this.previewMeta(image)),
     ])
   }
 
@@ -101,15 +162,15 @@ export class App implements m.ClassComponent {
     ])
   }
 
-  private previewMeta(): string {
-    if (this.sourceFile === null || this.previewBytes === null) {
+  private previewMeta(image: ImageItem | null): string {
+    if (image === null || image.previewBytes === null) {
       return ""
     }
 
     return [
-      formatFileSize(this.previewBytes),
-      sizeChangeLabel(this.sourceFile.size, this.previewBytes),
-      `quality ${qualityLabel(this.quality)}`,
+      formatFileSize(image.previewBytes),
+      sizeChangeLabel(image.file.size, image.previewBytes),
+      `quality ${qualityLabel(image.quality)}`,
     ].join(" | ")
   }
 
@@ -142,102 +203,150 @@ export class App implements m.ClassComponent {
       return
     }
 
-    const image = Array.from(transfer.files).find(isPreviewableImage) ?? null
+    const files = Array.from(transfer.files).filter(isPreviewableImage)
 
-    if (image === null) {
-      this.error = "Drop a browser-previewable image."
+    if (files.length === 0) {
+      this.dropError = "Drop image files."
       return
     }
 
-    this.setSourceFile(image)
+    const images = files.map((file) => this.createImageItem(file))
+    this.images.push(...images)
+    this.dropError = null
+    this.selectImage(images[0].id)
   }
 
   private handleQualityInput(event: Event): void {
-    const input = event.currentTarget as HTMLInputElement
-    this.quality = Number(input.value)
+    const image = this.selectedImage()
 
-    if (this.sourceFile !== null) {
-      this.scheduleCompression()
+    if (image === null) {
+      return
+    }
+
+    const input = event.currentTarget as HTMLInputElement
+    image.quality = Number(input.value)
+    image.previewBytes = null
+    image.previewQuality = null
+
+    this.scheduleCompression(image)
+  }
+
+  private selectImage(imageId: number): void {
+    const image = this.findImage(imageId)
+
+    if (image === null) {
+      return
+    }
+
+    this.clearCompressionTimer()
+    this.selectedImageId = image.id
+
+    if (this.needsPreview(image)) {
+      this.scheduleCompression(image)
     }
   }
 
-  private setSourceFile(file: File): void {
+  private scheduleCompression(image: ImageItem): void {
     this.clearCompressionTimer()
-    this.revokeSourceUrl()
-    this.clearPreviewUrl()
 
-    this.sourceFile = file
-    this.sourceUrl = URL.createObjectURL(file)
-    this.previewBytes = null
-    this.error = null
+    image.compressing = true
+    image.error = null
 
-    this.scheduleCompression()
-  }
+    const job = image.compressionJob + 1
+    image.compressionJob = job
 
-  private scheduleCompression(): void {
-    this.clearCompressionTimer()
-    this.compressing = true
-    this.error = null
-
-    const job = this.compressionJob + 1
-    this.compressionJob = job
-
-    this.compressionTimer = window.setTimeout(() => {
-      this.compressionTimer = null
-      void this.compressSelectedImage(job)
-    }, 180)
+    this.compressionTimer = {
+      imageId: image.id,
+      handle: window.setTimeout(() => {
+        this.compressionTimer = null
+        void this.compressImage(image.id, job, image.quality)
+      }, 180),
+    }
 
     m.redraw()
   }
 
-  private async compressSelectedImage(job: number): Promise<void> {
-    const file = this.sourceFile
+  private async compressImage(imageId: number, job: number, quality: number): Promise<void> {
+    const image = this.findImage(imageId)
 
-    if (file === null) {
+    if (image === null) {
       return
     }
 
     try {
-      const preview = await compressImageForPreview(file, this.quality)
+      const preview = await compressImageForPreview(image.file, quality)
+      const latestImage = this.findImage(imageId)
 
-      if (job !== this.compressionJob) {
+      if (latestImage === null || latestImage.compressionJob !== job || latestImage.quality !== quality) {
         return
       }
 
-      this.clearPreviewUrl()
-      this.previewUrl = previewDataUrl(preview)
-      this.previewBytes = preview.bytes
+      latestImage.previewUrl = previewDataUrl(preview)
+      latestImage.previewBytes = preview.bytes
+      latestImage.previewQuality = quality
     } catch (error) {
-      if (job !== this.compressionJob) {
+      const latestImage = this.findImage(imageId)
+
+      if (latestImage === null || latestImage.compressionJob !== job) {
         return
       }
 
-      this.clearPreviewUrl()
-      this.previewBytes = null
-      this.error = error instanceof Error ? error.message : "Could not create compressed preview."
+      latestImage.previewUrl = null
+      latestImage.previewBytes = null
+      latestImage.previewQuality = null
+      latestImage.error = error instanceof Error ? error.message : "Could not create compressed preview."
     } finally {
-      if (job === this.compressionJob) {
-        this.compressing = false
+      const latestImage = this.findImage(imageId)
+
+      if (latestImage !== null && latestImage.compressionJob === job) {
+        latestImage.compressing = false
         m.redraw()
       }
     }
   }
 
+  private createImageItem(file: File): ImageItem {
+    return {
+      compressionJob: 0,
+      compressing: false,
+      error: null,
+      file,
+      id: this.nextImageId++,
+      previewBytes: null,
+      previewQuality: null,
+      previewUrl: null,
+      quality: defaultQuality,
+      sourceUrl: URL.createObjectURL(file),
+    }
+  }
+
+  private needsPreview(image: ImageItem): boolean {
+    return image.previewUrl === null || image.previewQuality !== image.quality
+  }
+
+  private selectedImage(): ImageItem | null {
+    if (this.selectedImageId === null) {
+      return null
+    }
+
+    return this.findImage(this.selectedImageId)
+  }
+
+  private findImage(imageId: number): ImageItem | null {
+    return this.images.find((image) => image.id === imageId) ?? null
+  }
+
   private clearCompressionTimer(): void {
     if (this.compressionTimer !== null) {
-      window.clearTimeout(this.compressionTimer)
+      window.clearTimeout(this.compressionTimer.handle)
+
+      const image = this.findImage(this.compressionTimer.imageId)
+
+      if (image !== null) {
+        image.compressing = false
+      }
+
       this.compressionTimer = null
     }
-  }
-
-  private revokeSourceUrl(): void {
-    if (this.sourceUrl !== null) {
-      URL.revokeObjectURL(this.sourceUrl)
-      this.sourceUrl = null
-    }
-  }
-
-  private clearPreviewUrl(): void {
-    this.previewUrl = null
   }
 }
